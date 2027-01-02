@@ -215,15 +215,17 @@ def _imap_payload(data: Any, uid: Any) -> Optional[bytes]:
     """The literal *uid*'s reply carries in an IMAP FETCH response, or ``None`` if there is none (see #80032).
 
     ``data[0]`` is not necessarily ours: imaplib also returns the unsolicited FETCH replies it buffered earlier
-    (another client's flag change, another message), so they can come first. A literal whose reply names no UID
-    is used only when none names *uid*.
+    (another client's flag change, another message), so they can come first. A reply's UID may precede its literal
+    or follow it in the next item; a literal naming no UID is used only when none names *uid*.
     """
     want = uid if isinstance(uid, bytes) else str(uid).encode()
+    items = list(data) if isinstance(data, (list, tuple)) else []
     fallback = None
-    for item in data if isinstance(data, (list, tuple)) else ():
+    for item, trailer in zip(items, items[1:] + [b""]):
         if not (isinstance(item, tuple) and len(item) == 2 and isinstance(item[1], (bytes, bytearray))):
             continue
-        named = _FETCH_UID_RE.search(item[0]) if isinstance(item[0], (bytes, bytearray)) else None
+        meta = b" ".join(part for part in (item[0], trailer) if isinstance(part, (bytes, bytearray)))
+        named = _FETCH_UID_RE.search(meta)
         if named is None:
             fallback = bytes(item[1]) if fallback is None else fallback
         elif named.group(1) == want:
